@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 project(cube_vector_fusion LANGUAGES C CXX)
+# CANN passes this value to merge_mix_obj.sh as the argument to --build-type.
+if("${CMAKE_BUILD_TYPE}" STREQUAL "")
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type for the Ascend C kernels" FORCE)
+endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
