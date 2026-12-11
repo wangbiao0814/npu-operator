@@ -31,7 +31,7 @@ bash run_a3.sh sweep --m 512,513,516 --n 256 --k 512 \
 
 ## 如何判断是否有收益
 
-同一形状、同一分工和同一轮次使用同一组输入。程序先将输出填成 NaN，再逐模式核对 FP64 CPU 参考和未分配行的哨兵值。默认绝对容差为 `1e-3`，相对容差为 `5e-4`。每轮随机排列模式，设备事件记录从开始到整项工作结束的时间，并发模式在结束事件前等待另一条流完成。输入拷贝、参考值计算和输出校验在计时区间之外。
+同一形状、同一分工和同一轮次使用同一组输入。程序先将输出填成 NaN，再逐模式核对 FP64 CPU 参考和未分配行的哨兵值。默认绝对容差为 `1e-3`，相对容差为 `5e-4`。每轮随机排列模式，每条参与计算的流独立记录自己的起止事件。主机提交完两路工作后等待结果就绪，并读取同一设备时钟的微秒时间戳。所有模式的延迟都取最晚结束减去最早开始，保留两条流启动时间的差异。输入拷贝、主机读取时间戳以及输出校验在计时区间之外。[CANN 设备事件时间戳](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/runtimeapi/aclcppdevg_03_1780.html)
 
 | 模式 | 实际执行 | 回答的问题 |
 | --- | --- | --- |
@@ -40,9 +40,9 @@ bash run_a3.sh sweep --m 512,513,516 --n 256 --k 512 \
 | `body` | 仅运行 Cube 主体 | 移走尾行后实际省下多少 Cube 时间？ |
 | `tail` | 仅运行 Vector 尾行 | 独立计算尾行需要多久？ |
 | `serial` | 主体和尾部在同一条流依次执行 | 采用分工并做两次下发会付出多少代价？ |
-| `parallel` | 同样的主体和尾部提交到两条流，最后汇合 | 计入两次下发和跨流同步，分工是否缩短整体时延？ |
+| `parallel` | Cube 和 Vector 在各自的流上独立执行，各写一片输出 | 同一分工改用独立双流后，整矩阵多久完成？ |
 
-每次运行在 `results/` 下创建一个目录。先查看 `run.json` 的 `completed` 和实际核数，再打开 `comparisons.csv`。每行对应一种形状、尾行数和 AIV 核数上限，可以在同一行比较三种实现。即使只指定 `--tails 1`，纯 Cube 和纯 Vector 也都计算完整的 M 行。
+每次运行在 `results/` 下创建一个目录。`run.json` 的 `timing_method` 为 `independent_stream_device_timestamps_us` 时使用上述计时方式。先核对该字段、`completed` 和实际核数，再打开 `comparisons.csv`。每行对应一种形状、尾行数和 AIV 核数上限，可以在同一行比较三种实现。即使只指定 `--tails 1`，纯 Cube 和纯 Vector 也都计算完整的 M 行。
 
 | 方案 | 整矩阵耗时中位数（微秒） | 对照指标 |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ bash run_a3.sh sweep --m 512,513,516 --n 256 --k 512 \
 
 - **稳定性**可结合 `cube_over_parallel_p10`、`cube_over_parallel_p90` 和 `parallel_win_fraction` 判断。最后一项给出双流快过纯 Cube 的轮次占比。
 - **收益来源**看 `cube_minus_body_us` 和 `serial_minus_parallel_us`。前者衡量移走尾行给 Cube 省下的时间，后者衡量同一分工改用双流后省下的时间。如果双流快过串行却仍慢于完整 Cube，重叠还不足以抵消分工开销。
-- **额外开销**看 `parallel_minus_max_standalone_us`。它包含提交与同步开销、启动错位和共享资源竞争等影响。要确认设备上是否同时执行，针对一个选中的形状用 CANN 的 msprof 采集时间线，检查 `cube_body` 和 `vector_tail` 的时间区间。
+- **额外开销**看 `parallel_minus_max_standalone_us`。它会受到下发间隙、计时事件和共享资源竞争等因素影响。要确认设备上是否同时执行，针对一个选中的形状用 CANN 的 msprof 采集时间线，检查 `cube_body` 和 `vector_tail` 的时间区间。
 
 `timings.csv` 给出各模式 P10、中位数、P90 和最大绝对误差。`samples.csv` 保留各轮的微秒数和执行顺序。端点 `tail=0` 和 `tail=M` 退化为一条计算路径，可用于估计测量波动。
 

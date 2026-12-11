@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,8 +52,18 @@ struct Stream {
 
 struct Event {
     aclrtEvent value{};
-    explicit Event(uint32_t flags) { CVF_CHECK(aclrtCreateEventWithFlag(&value, flags)); }
+    Event() { CVF_CHECK(aclrtCreateEventWithFlag(&value, ACL_EVENT_TIME_LINE)); }
     ~Event() { aclrtDestroyEvent(value); }
+    void record(aclrtStream stream) { CVF_CHECK(aclrtRecordEvent(value, stream)); }
+    uint64_t timestamp_us() const {
+        uint64_t timestamp = 0;
+        CVF_CHECK(aclrtEventGetTimestamp(value, &timestamp));
+        return timestamp;
+    }
+};
+
+struct StreamTiming {
+    Event begin, end;
 };
 
 struct Buffer {
@@ -149,13 +160,11 @@ struct Runner {
     }
 
     float measure(int mode) {
-        const bool fork = mode == CVF_PARALLEL && body > 0 && body < m;
-        Event begin(ACL_EVENT_TIME_LINE | ACL_EVENT_SYNC);
-        Event end(ACL_EVENT_TIME_LINE);
-        // Create the join event outside the timed interval, even if unused.
-        Event joined(ACL_EVENT_SYNC);
-        CVF_CHECK(aclrtRecordEvent(begin.value, main.value));
-        if (fork) CVF_CHECK(aclrtStreamWaitEvent(auxiliary.value, begin.value));
+        StreamTiming primary;
+        std::optional<StreamTiming> secondary;
+        if (mode == CVF_PARALLEL && body > 0 && body < m) secondary.emplace();
+        primary.begin.record(main.value);
+        if (secondary) secondary->begin.record(auxiliary.value);
         switch (mode) {
         case CVF_CUBE: cube(m); break;
         case CVF_VECTOR: vector(0, m, main.value); break;
@@ -164,18 +173,22 @@ struct Runner {
         case CVF_SERIAL:
         case CVF_PARALLEL:
             cube(body);
-            vector(body, m - body, fork ? auxiliary.value : main.value);
+            vector(body, m - body, secondary ? auxiliary.value : main.value);
             break;
         }
-        if (fork) {
-            CVF_CHECK(aclrtRecordEvent(joined.value, auxiliary.value));
-            CVF_CHECK(aclrtStreamWaitEvent(main.value, joined.value));
-        }
-        CVF_CHECK(aclrtRecordEvent(end.value, main.value));
+        primary.end.record(main.value);
+        if (secondary) secondary->end.record(auxiliary.value);
+        // All work is submitted before the host waits to read the device clock.
         CVF_CHECK(aclrtSynchronizeStream(main.value));
-        float ms = 0;
-        CVF_CHECK(aclrtEventElapsedTime(&ms, begin.value, end.value));
-        return ms * 1000.0f;
+        if (secondary) CVF_CHECK(aclrtSynchronizeStream(auxiliary.value));
+        uint64_t first = primary.begin.timestamp_us();
+        uint64_t last = primary.end.timestamp_us();
+        if (secondary) {
+            first = std::min(first, secondary->begin.timestamp_us());
+            last = std::max(last, secondary->end.timestamp_us());
+        }
+        if (last < first) throw std::runtime_error("invalid device event timestamps");
+        return static_cast<float>(last - first);
     }
 };
 
@@ -247,3 +260,4 @@ extern "C" int cvf_copy(void* handle, void* host_c) {
 
 extern "C" void cvf_destroy(void* handle) { delete static_cast<Runner*>(handle); }
 extern "C" const char* cvf_error(void) { return last_error.c_str(); }
+extern "C" const char* cvf_timing_method(void) { return "independent_stream_device_timestamps_us"; }

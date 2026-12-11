@@ -101,6 +101,12 @@ class Runtime:
             fn = getattr(self.lib, name)
             fn.restype = restype
             fn.argtypes = argtypes
+        timing_method = getattr(self.lib, "cvf_timing_method", None)
+        self.timing_method = "unreported"
+        if timing_method is not None:
+            timing_method.restype = ct.c_char_p
+            timing_method.argtypes = []
+            self.timing_method = timing_method().decode()
 
     def cores(self, device):
         aic, aiv = ct.c_uint32(), ct.c_uint32()
@@ -272,7 +278,7 @@ def main():
     if any(v > aiv for v in blocks_to_try):
         raise ValueError(f"vector block count exceeds the reported {aiv} AIV cores")
     shapes = list(sweep_shapes(args, aic))
-    print(f"device={args.device} AIC={aic} AIV={aiv} shapes={shapes}", flush=True)
+    print(f"device={args.device} AIC={aic} AIV={aiv} timing={rt.timing_method} shapes={shapes}", flush=True)
     args.out.mkdir(parents=True, exist_ok=True)
     keys = ["device", "aic", "aiv", "m", "n", "k", "tail", "vector_blocks", "seed", "repeats"]
     columns = {
@@ -294,7 +300,7 @@ def main():
         "aic": aic, "aiv": aiv, "vector_blocks": blocks_to_try,
         "soc_version": os.environ.get("SOC_VERSION"), "cann_toolkit": toolkit_version(),
         "python_version": platform.python_version(), "numpy_version": np.__version__,
-        "runner_sha256": library_hash(args.lib),
+        "runner_sha256": library_hash(args.lib), "timing_method": rt.timing_method,
     }
     record_metadata(metadata_path, metadata, first=True)
     print(f"Writing results to {args.out.resolve()}", flush=True)

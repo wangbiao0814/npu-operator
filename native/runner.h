@@ -15,6 +15,7 @@ int cvf_run(void* ctx, int mode, int repeats, float* elapsed_us);
 int cvf_copy(void* ctx, void* host_c_fp32);
 void cvf_destroy(void* ctx);
 const char* cvf_error(void);
+const char* cvf_timing_method(void);
 
 #ifdef __cplusplus
 }
