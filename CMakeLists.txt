@@ -27,6 +27,14 @@ include("${ASCENDC_MODULE}")
 ascendc_library(cvf_kernels STATIC
   "${CMAKE_CURRENT_SOURCE_DIR}/device/cube_body.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/device/vector_tail.cpp")
+if(TARGET cvf_kernels_preprocess)
+  ExternalProject_Add_Step(cvf_kernels_preprocess refresh_link_inputs
+    COMMAND "${CMAKE_COMMAND}" "-Dpreprocess_dir=<BINARY_DIR>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/refresh_link_inputs.cmake"
+    DEPENDEES configure
+    DEPENDERS build
+    ALWAYS TRUE)
+endif()
 ascendc_include_directories(cvf_kernels PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/native")
 add_library(cvf SHARED native/runner.cpp)
 add_dependencies(cvf cvf_kernels)

@@ -27,6 +27,8 @@ bash run_a3.sh sweep --m 512,513,516 --n 256 --k 512 \
 
 `M` 支持正整数，`N,K` 需要是 16 的正整数倍。`--tails auto` 表示 `M % 64`，`all` 表示 M。Vector 默认可用全部 AIV，实际启动块数还受输出任务数限制。通过 `python3 bench/ablate.py --help` 可查看计时、精度和种子参数。
 
+在 CANN 9.1 的 legacy 构建流程中，`merge_obj_text.sh` 会将链接结果写回输入 `.o`。再次构建时，若 AIC 或 AIV 的预处理对象已变成 ELF 可执行文件，工程会打印 `Recompiling linked CANN preprocess object` 并重新编译该对象。若随后仍出现 `unknown file type`，从仓库根目录执行 `python3 tools/probe_preprocess.py build`，可比较失败现场、独立编译和独立链接三个阶段的文件类型。使用自定义构建目录时，将 `build` 换为该目录。
+
 ## 如何判断是否有收益
 
 同一形状、同一分工和同一轮次使用同一组输入。程序先将输出填成 NaN，再逐模式核对 FP64 CPU 参考和未分配行的哨兵值。默认绝对容差为 `1e-3`，相对容差为 `5e-4`。每轮随机排列模式，设备事件记录从开始到整项工作结束的时间，并发模式在结束事件前等待另一条流完成。输入拷贝、参考值计算和输出校验在计时区间之外。
